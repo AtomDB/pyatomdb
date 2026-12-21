@@ -2093,6 +2093,169 @@ def write_dr_file(fname, dat, lvdat = None,overwrite=False):
 
 #-------------------------------------------------------------------------------
 
+def write_tp_file(fname, dat, overwrite=False):
+  """
+  Write the data in list dat to fname
+
+  Parameters
+  ----------
+  fname : string
+    The file to write
+  dat : list
+    The data to write. Should be a list with the following keywords:
+
+    * Z : int: nuclear charge
+    * z1 : int: ion charge + 1
+    * comments : iterable of strings:  comments to append to the file
+    * data : numpy.array :
+      stores all the individual level data, with the following types:
+
+      - upper_lev : int : Upper level of transition
+      - lower_lev : int : Lower level of transition
+      - par_type : int : type of parameter
+      - deltae : float : Energy of transition (keV)
+      - deltae_err : float : Error in energy (keV)
+      - totradprob : float : Total radiative probability (s-1)
+      - totrad_err : float : Error in Total radiative probability (s-1)
+      - params : float(10) : Parameters needed for fitting
+      - energy_ref : string(20) : Energy reference (bibcode)
+      - totrad_ref : string(20) : Total radiative probability reference (bibcode)
+
+
+  overwrite : bool
+    Overwrite existing file if it exists.
+
+  Returns
+  -------
+  none
+
+  """
+  # start generation of new HDU:
+
+  #primary HDU, hdu0
+  hdu0 = pyfits.PrimaryHDU()
+  now = datetime.datetime.utcnow()
+  print("NOW", now.strftime('%d/%m/%y'))
+  print(type(now.strftime('%d/%m/%y')))
+  hdu0.header.update([('DATE', now.strftime('%d/%m/%y'))])
+  hdu0.header.update([('TWOPHOT', "Two Photon Transition Data")])
+  hdu0.header.update([('FILENAME', "Python routine")])
+  hdu0.header.update([('ORIGIN', "ATOMDB",os.environ['USER']+", AtomDB project")])
+  hdu0.header.update([('HDUCLASS', "ATOMIC","Atomic Data")])
+  hdu0.header.update([('HDUCLAS1', "TWOPHOT","Two Photon Transition data")])
+  hdu0.header.update([('HDUVERS', "1.0.0","Version of datafile")])
+
+
+  # do a key case conversion
+  datakey=''
+  for i in list(dat.keys()):
+    if i.lower()=='data':
+      datakey=i
+  keys={}
+  for i in dat[datakey].dtype.names:
+    if i.lower()=='upper_lev':
+      keys['upper_lev'] = i
+    if i.lower()=='lower_lev':
+      keys['lower_lev'] = i
+    if i.lower()=='par_type':
+      keys['par_type'] = i
+    if i.lower()=='deltae':
+      keys['deltae'] = i
+    if i.lower()=='deltae_err':
+      keys['deltae_err'] = i
+    if i.lower()=='totradprob':
+      keys['totradprob'] = i
+    if i.lower()=='totrad_err':
+      keys['totrad_err'] = i
+    if i.lower()=='params':
+      keys['params'] = i
+    if i.lower()=='energy_ref':
+      keys['energy_ref'] = i
+    if i.lower()=='totrad_ref':
+      keys['totrad_ref'] = i
+
+
+  #secondary HDU, hdu1:
+  hdu1 = pyfits.BinTableHDU.from_columns(pyfits.ColDefs(
+        [pyfits.Column(name='UPPER_LEV',
+           format='1J',
+           array=dat[datakey][keys['upper_lev']]),
+         pyfits.Column(name='LOWER_LEV',
+           format='1J',
+           array=dat[datakey][keys['lower_lev']]),
+         pyfits.Column(name='PAR_TYPE',
+           format='1J',
+           array=dat[datakey][keys['par_type']]),
+         pyfits.Column(name='DELTAE',
+           format='1E',
+           unit='keV',
+           array=dat[datakey][keys['deltae']]),
+         pyfits.Column(name='DELTAE_ERR',
+           format='1E',
+           unit='keV',
+           array=dat[datakey][keys['deltae_err']]),
+         pyfits.Column(name='TOTRADPROB',
+           format='1E',
+           unit='s**-1',
+           array=dat[datakey][keys['totradprob']]),
+         pyfits.Column(name='TOTRAD_ERR',
+           format='1E',
+           unit='s**-1',
+           array=dat[datakey][keys['totrad_err']]),
+         pyfits.Column(name='PARAMS',
+           format='10E',
+           array=dat[datakey][keys['params']]),
+         pyfits.Column(name='ENERGY_REF',
+           format='20A',
+           array=dat[datakey][keys['energy_ref']]),
+         pyfits.Column(name='TOTRAD_REF',
+           format='20A',
+           array=dat[datakey][keys['totrad_ref']])]
+         ))
+
+  hdu1.header.update([('XTENSION', hdu1.header['XTENSION'],
+          'Written by '+os.environ['USER']+now.strftime('%a %Y-%m-%d %H:%M:%S')+ 'UTC')])
+  hdu1.header.update([('EXTNAME', atomic.spectroscopic_name(dat['Z'],dat['z1']),
+          'Ion Name')])
+  hdu1.header.update([('HDUCLASS', 'ATOMIC',
+          'Atomic Data')])
+  hdu1.header.update([('HDUCLAS1', 'TWOPHOT',
+          'Two-photon data tables')])
+  hdu1.header.update([('ELEMENT', dat['Z'],
+          'Numer of protons in element')])
+  hdu1.header.update([('ION_STAT', dat['z1']-1,
+          'ion state (0 = neutral)')])
+  hdu1.header.update([('ION_NAME', atomic.spectroscopic_name(dat['Z'],dat['z1']),
+          'Ion Name')])
+  hdu1.header.update([('N_LINES',len(dat['data']) ,
+           'Number of emission lines')])
+  hdu1.header.update([('HDUVERS1', '1.0.0',
+           'Version of datafile')])
+
+
+  if 'comments' in list(dat.keys()):
+    print('adding comments')
+    for icmt in dat['comments']:
+      hdu1.header.add_comment(icmt)
+
+  # combine hdus
+  print('combining HDUs')
+  hdulist = pyfits.HDUList([hdu0,hdu1])
+
+  # write out file (overwrite any existing file)
+  if overwrite:
+    try:
+      os.remove(fname)
+    except OSError:
+      pass
+
+  print('writing phfile')
+  try:
+    hdulist.writeto(fname, checksum=True, overwrite=overwrite)
+  except TypeError:
+    hdulist.writeto(fname, overwrite=overwrite)
+
+  print("file written: "+fname)
 
 
 def keyword_check(keyword):

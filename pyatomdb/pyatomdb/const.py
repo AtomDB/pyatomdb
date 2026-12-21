@@ -26,9 +26,11 @@ PROTON_MASS_OLD = 1.67262192e-24 # gm
 ELECTRON_MASS =9.1093837139e-28 #gm (CODATA 2022)
 ELECTRON_MASS_OLD =9.1e-28 #gm # for backwards compatibility
 BOLTZMAN_CONSTANT = 1.380649e-16 #cgs erg/K(CODATA 2022, unchanged)
-
+BOHR_RADIUS = 5.29177210544e-9 #cm (CODATA 2022)
 HC_IN_KEV_A = 12.39841984 #  hc for converting keV to Ang #UPDATED 2025-Sep (CODATA 2022)
 HC_IN_KEV_A_OLD = 12.398425 #  hc for converting keV to Ang # for backwards compatibility
+FINE_STRUCTURE_CONSTANT = 7.2973525643e-3 # alpha (CODATA 2022)
+
 
 
 HC_IN_ERG_A = 1.9862e-8  # /* = hc (erg A) = 12398.425 * 1.602e-12 */
@@ -116,6 +118,8 @@ RR_BADNELL         = 74
 DR_MAZZOTTA        = 81
 DR_BADNELL         = 82
 CI_DERE            = 100
+TWOPHOT_NUSS       = 91
+TWOPHOT_SCHMEIDER  = 92
 
 INTERP_IONREC_RATE_COEFF   = 300
 INTERP_IONREC_RATE_OPEN    = 350
