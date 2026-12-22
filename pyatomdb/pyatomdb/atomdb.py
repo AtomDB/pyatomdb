@@ -5130,7 +5130,7 @@ def rrc_ph_value(E, Z, z1, rrc_ph_factor, IonE, kT, levdat, \
 #-----------------------------------------------------------------------
 
 
-def sigma_photoion(E, Z, z1, pi_type, pi_coeffts, xstardata=False, xstarfinallev=1):
+def sigma_photoion(E, Z, z1, pi_type, pi_coeffts, xstardata=False, xstarfinallev=1, settings=False, datacache=False):
   """
   Returns the photoionization cross section at E, given an input of sig_coeffts.
 
@@ -5372,7 +5372,7 @@ def get_level_information(Z, z1, lvl, is_dr, datacache=None, settings=None, dr=F
     drdat = get_data(Z, z1, 'DR', datacache=datacache, settings=settings)
     if len(drdat)==3:
       # we have level information!
-      i = numpy.where(datdat[2].data['DRLEVID'] == lvl)[0]
+      i = numpy.where(drdat[2].data['DRLEVID'] == lvl)[0]
       if len(i)==0:
         # There is no DR data available
         ret['Energy'] = 'DR Representative Level'
@@ -5394,7 +5394,7 @@ def get_level_information(Z, z1, lvl, is_dr, datacache=None, settings=None, dr=F
                           drdat[2].data[i[0]]['S_QUAN'],\
                           drdat[2].data[i[0]]['LEV_DEG'],\
                           parity)
-        ret['Level'] = datdat[2].data['DRLEVID'][i[0]]
+        ret['Level'] = drdat[2].data['DRLEVID'][i[0]]
         ret['reference']=parse_reference_string(drdat[2].data[i[0]]['energy_ref'])
         ret['phot_type']='DR Representative Level'
         ret['phot_ref']='DR Representative Level'
@@ -5741,12 +5741,126 @@ def _A_twoph(A,E0,E):
                          # only 1.0005, so we'll ignore it.
 
   return result   # in s^-1
+#-----------------------------------------------------------------------
+def _A_twoph_nuss(A,E0,E):
+  """
+  Convert the A value into energy distribution for 2-photon transitions
+
+  Parameters
+  ----------
+  A : floatF
+    Einstein A for transition
+  E0 : float
+    Energy in keV of transition
+  E : array(float)
+    Energies of each bin to output continuum at (keV)
+  Returns
+  -------
+  array(float)
+    Distribution of transtion rate amongst bins E (s^-1)
+
+  References
+  ----------
+  From Nussbaumer & Schmutz, 1984, A+A, 138,495
+  Z is the element, and E is the energy of the bin, in keV
+  y is unitless, and is equal to nu/nu0 = lambda0/lambda, where
+  lambda0 = 1215.7 A for hydrogen--the base wavelength of the 2s->1s
+  transition.  This fit is accurate to better than 0.6% for
+  0.01 < y < 0.99
+
+  The A_norm is the A value for neutral hydrogen for this transition.
+  For other transitions, we renormalize to the appropriate A value.
+
+  This routine is used for BOTH hydrogenic and He-like two-photon
+  distributions.  This is justified using the result of
+  Derevianko & Johnson, 1997, Phys Rev A, 56, 1288 who show in
+  Figures 5 and 2 of that paper that the difference is everywhere
+  less than 10% between these two for Z=6-28 -- it is about 5% or so.
+  """
+
+  C     = 202.0 #s^-1
+  alpha = 0.88
+  beta  = 1.53
+  gamma = 0.80
+  A_norm= 8.2249 #s^-1
+
+
+  y = E/E0
+  i = numpy.where((y>0) & (y<1))[0]
+
+  result = numpy.zeros(len(E), dtype=float)
+
+  x = y[i]*(1-y[i])
+
+  z = (4*x)**gamma
+
+  result[i] = C*(x*(1-z) + alpha* (x**beta)*z)
+
+  result *= (A/A_norm)  # Also need R_Z/R_H, but even for Z=26, this is
+                         # only 1.0005, so we'll ignore it.
+
+  return result   # in s^-1
 
 #-----------------------------------------------------------------------
 #-----------------------------------------------------------------------
 #-----------------------------------------------------------------------
+def _A_twoph_schmeider(A,e1P1,e3P0, e3P1, A_norm, E):
+  """
+  Convert the A value into energy distribution for 2-photon transitions
 
-def calc_two_phot(wavelength, einstein_a, lev_pop, ebins):
+  Parameters
+  ----------
+  A : float
+    Total radiative probability for the transitions
+  e1P1 : float
+    Energy in keV of 2s 2p 1P1 level
+  e3P0 : float
+    Energy in keV of 2s 2p 3P0 level
+  e3P1 : float
+    Energy in keV of 2s 2p 3P1 level
+  A_norm : float
+    Total Integral of F(y) in Schmeider, in keV
+  E : array(float)
+    Energies of each bin to output continuum at (keV)
+
+  Returns
+  -------
+  array(float)
+    Photons per second at each energy E (ph s^-1)
+
+  References
+  ----------
+  From Schmeider Phys Rev A Vol 7 num 5 p 1458 (1973)
+  This routine is used for 3P0 - ground transitions
+
+  """
+
+  # some intermediate variable
+  E0 = e3P0
+  beta = (e1P1-e3P0)/E0
+  nu = (e3P1-e3P0)/E0
+  
+  ret = numpy.zeros(len(E), dtype=float)
+  igood = E<E0
+  if sum(igood) > 0:
+    y = E[igood]/E0
+  
+    f = y**3*(1-y)**3 * ((1/((beta+y)*(nu+y)))**2 +\
+                         (1/((beta+1-y)*(nu+1-y)))**2)
+
+  # RENORMALIZE integral of F vs total radiative probability *2
+  # (2 because 2 photon transitions...)
+    ret[igood] = 2*f*A/(A_norm)
+
+  
+  return ret
+
+#-----------------------------------------------------------------------
+#-----------------------------------------------------------------------
+#-----------------------------------------------------------------------
+#-----------------------------------------------------------------------
+
+def calc_two_phot(wavelength, einstein_a, lev_pop, ebins, param_type, params):
   """
   Calculate two photon spectrum
 
@@ -5760,6 +5874,11 @@ def calc_two_phot(wavelength, einstein_a, lev_pop, ebins):
     The level population for the upper level
   ebins : array(float)
     The bin edges for the spectrum (in keV)
+  param_type : int
+    The type of parameters in the 2 photon emission
+  params : array(float, 10)
+    The parameters for the spectral shape
+
 
   Returns
   -------
@@ -5767,26 +5886,38 @@ def calc_two_phot(wavelength, einstein_a, lev_pop, ebins):
     The flux in photons cm-3 s-1 bin-1
     array is one element shorter than ebins.
   """
+
+
   emission = numpy.zeros(len(ebins)-1, dtype=float)
   E = (ebins[1:]+ebins[:-1])/2.0
   E0 = const.HC_IN_KEV_A/wavelength
   dE= ebins[1:]-ebins[:-1]
-  A_E=_A_twoph(einstein_a,E0,E)
+  
+  if param_type==const.TWOPHOT_NUSS:
 
-#    emission = ldat['lev_pop']*(E/E0)*A_E*dE*const.ERG_KEV
-  emission = lev_pop*(E/E0)*A_E*dE*const.ERG_KEV
-  emission[E>=E0]=0.0
+    A_E=_A_twoph_nuss(einstein_a,E0,E)
+
+    emission = lev_pop*(E/E0)*A_E*dE*const.ERG_KEV
+    emission[E>=E0]=0.0
     # at this point, emission is in erg cm^3/s/bin
 
     # convert to photons cm^3/s/bin
-  emission/= (const.ERG_KEV*E)
+    emission/= (const.ERG_KEV*E)    
 
-#  print "A=%e, E0=%e, lev_pop=%e, wavelength=%e"%(einstein_a, E0, lev_pop, wavelength)
+  elif param_type==const.TWOPHOT_SCHMEIDER:
+    #  A,e1P1,e3P0, e3P1, A_norm, E
 
-  i = numpy.where(E<E0)[0]
-#  for ii in i:
-#    print "iBin: %i E: %e A_E: %e Emiss: %e"%(ii, E[ii], A_E[ii], emission[ii])
-#  print "ENDtwo_photon"
+    # Note the params are in eV, convert to keV
+    A_E=_A_twoph_schmeider(einstein_a,params[0]/1000, params[1]/1000, params[2]/1000, params[3]/1000,E)
+    # now normalize
+    yE = ebins/E0
+    dy = yE[1:]-yE[:-1]
+    emission = lev_pop * A_E* dy
+    emission[E>=E0]=0.0
+  else:
+    print("Error: Unknown Parameter Type in calc_two_phot")
+    raise util.OptionError(param_type, [const.TWOPHOT_NUSS, const.TWOPHOT_SCHMEIDER])
+
   return emission
 #-------------------------------------------------------------------------------
 #-------------------------------------------------------------------------------

@@ -71,7 +71,7 @@ def calc_full_ionbal_old(Te, tau=False, init_pop='ionizing', Te_init=False, Zlis
     kT = Te*const.KBOLTZ
   else:
     print("*** ERROR: unknown teunit %s, Must be keV or K. Exiting ***"%\
-          (teunits))
+          (teunit))
 
   # input checking
   if util.keyword_check(Te_init):
@@ -83,7 +83,7 @@ def calc_full_ionbal_old(Te, tau=False, init_pop='ionizing', Te_init=False, Zlis
       kT_init = Te_init*const.KBOLTZ
     else:
       print("*** ERROR: unknown teunit %s, Must be keV or K. Exiting ***"%\
-            (teunits))
+            (teunit))
 
   if not Zlist:
     Zlist = list(range(1,29))
@@ -2538,7 +2538,7 @@ def generate_cie_outputs(settings, Z, linelist, contlist, pseudolist):
 
 def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
                  do_la=True, do_ai=True, do_ec=True, do_pc=True,\
-                 do_ir=True):
+                 do_ir=True, do_tp=True):
   """
   fetch the rates for all the levels of Z, z1
 
@@ -2556,7 +2556,19 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
     See description in atomdb.get_data
   datacache : dict
     Used for caching the data. See description in atomdb.get_data
-
+  do_la : bool
+    Include radiative transitions from LA file (Einstein A)
+  do_ai : bool 
+    Include excitation-autoionization transitions from AI file
+  do_ec : bool
+    Include electron collisions
+  do_pc : bool
+    Include proton collisions
+  do_ir : bool
+    Include ionization and recombination
+  do_tp : bool
+    Include two photon transitions
+    
   Returns
   -------
   up: numpy.array(float)
@@ -2606,6 +2618,30 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
     t2 = time.time()
     print("Finished Gather Rates do_la at %s: took %f seconds"%(time.asctime(),t2-t1))
 
+  # two photon
+  tpup = numpy.zeros(0, dtype=int)
+  tplo = numpy.zeros(0, dtype=int)
+  tprate = numpy.zeros(0, dtype=float)
+  if do_tp:
+    print("Starting Gather Rates do_tp at %s"%(time.asctime()))
+    t1=time.time()
+
+    tpdat = atomdb.get_data(Z, z1, 'TP', datacache=datacache, \
+                            settings = settings)
+
+    if tpdat != False:
+
+      tpup = tpdat[1].data['Upper_Lev'] - 1
+      tplo = tpdat[1].data['Lower_Lev'] - 1
+      tprate = tpdat[1].data['totradprob']
+
+      if not(has_sum_lv):
+#        diagterms[laup] +=larate
+        for i in range(len(tpup)):
+          diagterms[tpup[i]] +=tprate[i]
+    t2 = time.time()
+    print("Finished Gather Rates do_tp at %s: took %f seconds"%(time.asctime(),t2-t1))
+      
 
       # create dummy results
 
@@ -2859,6 +2895,7 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
   tmp['up']={}
   tmp['lo']={}
   tmp['rate']={}
+
   tmp['up']['ec'] = ecup
   tmp['lo']['ec'] = eclo
   tmp['rate']['ec'] = ecrate
@@ -2879,6 +2916,10 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
   tmp['lo']['la'] = lalo
   tmp['rate']['la'] = larate
 
+  tmp['up']['tp'] = tpup
+  tmp['lo']['tp'] = tplo
+  tmp['rate']['tp'] = tprate
+
   tmp['up']['diag'] = numpy.arange(nlev, dtype=int)
   tmp['lo']['diag'] = numpy.arange(nlev, dtype=int)
   tmp['rate']['diag'] = diagterms*-1
@@ -2886,9 +2927,9 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
 #  pickle.dump(tmp, open('tmp_gather_%i_%i.pkl'%(Z,z1),'wb'))
 
   t1=time.time()
-  up_out = numpy.append(laup, numpy.append(aiup, numpy.append(ecup, numpy.append(pcup, irup))))
-  lo_out = numpy.append(lalo, numpy.append(ailo, numpy.append(eclo, numpy.append(pclo, irlo))))
-  rate_out = numpy.append(larate, numpy.append(airate, numpy.append(ecrate, numpy.append(pcrate, irrate))))
+  up_out = numpy.append(laup, numpy.append(tpup, numpy.append(aiup, numpy.append(ecup, numpy.append(pcup, irup)))))
+  lo_out = numpy.append(lalo, numpy.append(tplo, numpy.append(ailo, numpy.append(eclo, numpy.append(pclo, irlo)))))
+  rate_out = numpy.append(larate, numpy.append(tprate, numpy.append(airate, numpy.append(ecrate, numpy.append(pcrate, irrate)))))
 
   up_out = numpy.append(up_out, numpy.arange(nlev, dtype=int))
   lo_out = numpy.append(lo_out, numpy.arange(nlev, dtype=int))
@@ -3321,7 +3362,7 @@ def solve_level_pop(init,final,rates,settings):
 #-----------------------------------------------------------------------
 #-----------------------------------------------------------------------
 
-def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1):
+def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1, force_tp=False):
   """
   Convert level populations into line lists
 
@@ -3342,6 +3383,10 @@ def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1)
     See description in atomdb.get_data
   z1_drv_in : int
     the driving ion for this calculation, if not z1 (defaults to z1)
+  force_tp : bool
+    If true, manually search for 2 photon transitions in H, He and Be like
+    transitions. Used instead of a separate 2 photon file (TP) in earlier
+    versions of apec (before November 2026). 
 
   Returns
   -------
@@ -3417,86 +3462,108 @@ def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1)
   print("finished making linelist at %s: took %f seconds"%(time.asctime(), t1-tstart))
 
   # now check for 2 photon transitions
-  print("starting check for 2 photon transitions at %s"%(time.asctime()))
-  if (Z-z1==1):
-    # He-like:
-    nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
-    lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
-    degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
-    deggd = lvdat[1].data['lev_deg'][0]
-    ila = numpy.where((nup==2) &\
-                      (lup==0) &\
-                      (degup==deggd) &\
-                      (linelist['lowerlev']==1))[0]
-    if len(ila)>0:
+  
+  if force_tp:
+    print("starting manual check for 2 photon transitions at %s"%(time.asctime()))
+    if (Z-z1==1):
+        # He-like:
+        nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
+        lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
+        degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
+        deggd = lvdat[1].data['lev_deg'][0]
+        ila = numpy.where((nup==2) &\
+                          (lup==0) &\
+                          (degup==deggd) &\
+                          (linelist['lowerlev']==1))[0]
+        if len(ila)>0:
+    
+          # do the 2 photon fun
+          twoph = numpy.zeros(len(ebins)-1, dtype=float)
+          linelist['oscil_str'][ila] = 0.0
+          if settings['TwoPhoton']:
+    #        if len(ila) > 1:
+    
+            for iila in ila:
+              tmp2ph={}
+              tmp2ph['lambda'] = linelist['lambda'][iila]
+              tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
+              tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
+              twoph += atomdb.calc_two_phot(tmp2ph['lambda'],\
+                                           tmp2ph['einstein_a'],\
+                                           tmp2ph['lev_pop'], ebins)
+          goodlines[ila]=False
+    
+    
+    elif (Z-z1==0):
+        # H-like
+        nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
+        lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
+        degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
+        deggd = lvdat[1].data['lev_deg'][0]
+        ila = numpy.where((nup==2) &\
+                          (lup==0) &\
+                          (degup==deggd)&\
+                          (linelist['lowerlev']==1))[0]
+        if len(ila)>0:
+          twoph = numpy.zeros(len(ebins)-1, dtype=float)
+          linelist['oscil_str'][ila] = 0.0
+          if settings['TwoPhoton']:
+            for iila in ila:
+    
+              tmp2ph={}
+              tmp2ph['lambda'] = linelist['lambda'][iila]
+              tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
+              tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
+    
+              twoph += atomdb.calc_two_phot(tmp2ph['lambda'],\
+                                         tmp2ph['einstein_a'],\
+                                         tmp2ph['lev_pop'], ebins)
+          goodlines[ila]=False
+    
+    elif (Z-z1==3):
+        nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
+        lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
+        degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
+        deggd = lvdat[1].data['lev_deg'][0]
+        ila = numpy.where((linelist['upperlev']==2) &\
+                          (linelist['lowerlev']==1))[0]
+        if len(ila)>0:
+          twoph = numpy.zeros(len(ebins)-1, dtype=float)
+          linelist['oscil_str'][ila] = 0.0
+          if settings['TwoPhoton']:
+            for iila in ila:
+              tmp2ph={}
+              tmp2ph['deltae'] = const.HC_IN_KEV_A/(linelist['lambda'][iila])
+              tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
+              tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
+    
+              twoph += atomdb.calc_two_phot(tmp2ph['deltae'],\
+                                         tmp2ph['einstein_a'],\
+                                         tmp2ph['lev_pop'], ebins)
+          goodlines[ila]=False
+    t2=time.time()
+    print("finished manual checking two photon transitions at %s: took %f seconds"%(time.asctime(), t2-t1))
 
-      # do the 2 photon fun
-      twoph = numpy.zeros(len(ebins)-1, dtype=float)
-      linelist['oscil_str'][ila] = 0.0
-      if settings['TwoPhoton']:
-#        if len(ila) > 1:
+  else:
+    twoph = numpy.zeros(len(ebins)-1, dtype=float)
+      # make 2 photon emission from the 2 photon files!
+    tpdat = atomdb.get_data(Z,z1,'TP', datacache=datacache, settings=settings)
+    if tpdat is False:
+      pass
+    else:
+      print("starting two photon transitions from PH file at %s"%(time.asctime()))
+      for t in tpdat[1].data:
 
-        for iila in ila:
-          tmp2ph={}
-          tmp2ph['lambda'] = linelist['lambda'][iila]
-          tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
-          tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
-          twoph += atomdb.calc_two_phot(tmp2ph['lambda'],\
-                                       tmp2ph['einstein_a'],\
-                                       tmp2ph['lev_pop'], ebins)
-      goodlines[ila]=False
-
-
-  elif (Z-z1==0):
-    # H-like
-    nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
-    lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
-    degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
-    deggd = lvdat[1].data['lev_deg'][0]
-    ila = numpy.where((nup==2) &\
-                      (lup==0) &\
-                      (degup==deggd)&\
-                      (linelist['lowerlev']==1))[0]
-    if len(ila)>0:
-      twoph = numpy.zeros(len(ebins)-1, dtype=float)
-      linelist['oscil_str'][ila] = 0.0
-      if settings['TwoPhoton']:
-        for iila in ila:
-
-          tmp2ph={}
-          tmp2ph['lambda'] = linelist['lambda'][iila]
-          tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
-          tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
-
-          twoph += atomdb.calc_two_phot(tmp2ph['lambda'],\
-                                     tmp2ph['einstein_a'],\
-                                     tmp2ph['lev_pop'], ebins)
-      goodlines[ila]=False
-
-  elif (Z-z1==3):
-    nup = lvdat[1].data['n_quan'][linelist['upperlev']-1]
-    lup = lvdat[1].data['l_quan'][linelist['upperlev']-1]
-    degup = lvdat[1].data['lev_deg'][linelist['upperlev']-1]
-    deggd = lvdat[1].data['lev_deg'][0]
-    ila = numpy.where((linelist['upperlev']==2) &\
-                      (linelist['lowerlev']==1))[0]
-    if len(ila)>0:
-      twoph = numpy.zeros(len(ebins)-1, dtype=float)
-      linelist['oscil_str'][ila] = 0.0
-      if settings['TwoPhoton']:
-        for iila in ila:
-          tmp2ph={}
-          tmp2ph['lambda'] = linelist['lambda'][iila]
-          tmp2ph['lev_pop'] = lev_pop[ladat[1].data.field('upper_lev')[iila]-1]/N_e
-          tmp2ph['einstein_a'] = ladat[1].data.field('einstein_a')[iila]
-
-          twoph += atomdb.calc_two_phot(tmp2ph['lambda'],\
-                                     tmp2ph['einstein_a'],\
-                                     tmp2ph['lev_pop'], ebins)
-      goodlines[ila]=False
-  t2=time.time()
-  print("finished checking two photon transitions at %s: took %f seconds"%(time.asctime(), t2-t1))
-
+        twoph += atomdb.calc_two_phot(const.HC_IN_KEV_A/t['deltae'],\
+                                      t['totradprob'],\
+                                      lev_pop[t['upper_lev']-1],\
+                                      ebins,\
+                                      t['par_type'],\
+                                      t['params'])
+    
+      
+      t2=time.time()
+      print("finished two photon transitions at %s: took %f seconds"%(time.asctime(), t2-t1))
   linelist = linelist[goodlines]
 
   tfinish=time.time()
