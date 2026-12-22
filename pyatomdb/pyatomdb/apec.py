@@ -2626,7 +2626,7 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
     print("Starting Gather Rates do_tp at %s"%(time.asctime()))
     t1=time.time()
 
-    tpdat = atomdb.get_data(Z, z1, 'TP', datacache=datacache, \
+    tpdat = atomdb.get_data(Z, z1, 'PH', datacache=datacache, \
                             settings = settings)
 
     if tpdat != False:
@@ -2732,7 +2732,8 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
                                      force_extrap=True,\
                                      levdat=lvdat,ladat=ladat, \
                                      lolev=ilo+1, uplev=iup+1)
-
+        exc=exc[0]
+        dex=dex[0]
         ecup[i] = ilo
         eclo[i] = iup
         ecrate[i] = exc*dens
@@ -2800,7 +2801,8 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
                                      deglarr[i], deguarr[i],\
                                      force_extrap=True)
 
-
+        exc=exc[0]
+        dex=dex[0]
         pcup[i] = pcdat[1].data['Lower_Lev'][i] - 1
         pclo[i] = pcdat[1].data['Upper_Lev'][i] - 1
         pcrate[i] = exc*dens
@@ -2870,7 +2872,7 @@ def gather_rates(Z, z1, te, dens, datacache=False, settings=False,\
                                      lvdatap1=lvdatp1, ionpot=ionpot, \
                                      exconly=True)
 
-
+          rate=rate[0]
           irup[iir] = irdat[1].data['level_init'][i] - 1
           irlo[iir] = 0
           irrate[iir] = rate*dens
@@ -3156,15 +3158,7 @@ def solve_level_pop(init,final,rates,settings):
 
   import scipy.sparse as sparse
   from scipy.sparse.linalg import spsolve
-#  stuff = {}
-#  stuff['init'] = init
-#  stuff['final'] = final
-#  stuff['rates'] = rates
 
-#  pickle.dump(stuff, open('tmpA.pkl','wb'))
-
-#  pickle.dump(stuff, open('tmpB.pkl','wb'))
-#  zzz=raw_input()
   # creat the arrays
   nlev = max([max(init), max(final)])+1
 #--  print "Starting Solve Level Pop at %s"%(time.asctime())
@@ -3177,33 +3171,20 @@ def solve_level_pop(init,final,rates,settings):
   init=init[k]
   final=final[k]
 
-#  print "first test"
-#  for i in range(len(final)):
-#    if final[i] == init[i]: print init[i],final[i], rates[i]
-#  print "end first test"
 
   nlev_old = max([max(init), max(final)])+1
   irate = numpy.where(rates>1e-40)[0]
 
-#  print irate
 
   nlev = max([max(init[irate]), max(final[irate])])
-#  print "nlev =", nlev
 
   irate = numpy.where((init<=nlev) & (final<=nlev))[0]
-#  print "keeping %i of %i rates"%(len(irate), len(init))
-#  print len(irate), irate[-1]
 
   init=init[irate]
   final=final[irate]
   rates=rates[irate]
   nlev = max([max(init), max(final)])+1
   print("nlev = %i, nlev_old =%i"%(nlev, nlev_old))
-#  print "second test"
-#  for i in range(len(final)):
-#    if final[i] == init[i]: print init[i],rates[i]
-#  print "end second test"
-
 
   if nlev <= const.NLEV_NOSPARSE:
     print("Using regular solver.")
@@ -3213,13 +3194,8 @@ def solve_level_pop(init,final,rates,settings):
     matrixA = numpy.zeros([nlev,nlev], dtype=float)
     matrixB = numpy.zeros([nlev], dtype=float)
 
-    t0 = time.time()
-    t1=time.time()
-
     for i in range(len(init)):
       matrixA[final[i], init[i]] += rates[i]
-    t2 = time.time()
-    print("time differences: %f vs %f seconds"%(t1-t0, t2-t1))
 
 
     # popn conservation
@@ -3385,7 +3361,7 @@ def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1,
     the driving ion for this calculation, if not z1 (defaults to z1)
   force_tp : bool
     If true, manually search for 2 photon transitions in H, He and Be like
-    transitions. Used instead of a separate 2 photon file (TP) in earlier
+    transitions. Used instead of a separate 2 photon file (PH) in earlier
     versions of apec (before November 2026). 
 
   Returns
@@ -3547,7 +3523,7 @@ def do_lines(Z, z1, lev_pop, N_e, datacache=False, settings=False, z1_drv_in=-1,
   else:
     twoph = numpy.zeros(len(ebins)-1, dtype=float)
       # make 2 photon emission from the 2 photon files!
-    tpdat = atomdb.get_data(Z,z1,'TP', datacache=datacache, settings=settings)
+    tpdat = atomdb.get_data(Z,z1,'PH', datacache=datacache, settings=settings)
     if tpdat is False:
       pass
     else:
@@ -3848,6 +3824,7 @@ def calc_recomb_popn(levpop, Z, z1, z1_drv,T, dens, drlevrates, rrlevrates,\
       if ir['TR_TYPE'] in ['RR','XR']:
 
         recrate = atomdb.get_maxwell_rate(Tarr, irdat, iir, lvdat)
+        recrate = recrate[0]
 
         rrrecombrate[ir['level_final']-1] += recrate*levpop[ir['level_init']-1]*dens
 
@@ -3855,6 +3832,7 @@ def calc_recomb_popn(levpop, Z, z1, z1_drv,T, dens, drlevrates, rrlevrates,\
           haverrrate=True
       if ir['TR_TYPE'] in ['DR','XD']:
         recrate = atomdb.get_maxwell_rate(Tarr, irdat, iir, lvdat)
+        recrate=recrate[0]
         drrecombrate[ir['level_final']-1] += recrate*levpop[ir['level_init']-1]*dens
         if ((ir['TR_TYPE'] in ['DR','XD']) & (ir['level_final']>1)):
           havedrrate=True
@@ -4067,6 +4045,7 @@ def calc_ioniz_popn(levpop, Z, z1, z1_drv,T, Ne, settings=False, \
         Te =  numpy.array([T])
         ionrate=atomdb.get_maxwell_rate(Te, irdat, iir, lvdatm1, \
                                      lvdatap1=lvdat, ionpot=ionpot)
+        ionrate = ionrate[0]
         ionizrateir[ir['level_final']-1] += levpop[ir['level_init']-1]*\
                                        ionrate
 

@@ -77,7 +77,7 @@ def write_filemap(d, filemap, atomdbroot=''):
     a.write('%2i %2i %2i ' % (d['misc_type'][i], 0, -1)+\
                               d['misc'][i].decode('ascii')+'\n')
 
-  tlist = ['ir','lv','la','ec','pc','dr','em','pi','ai','ci']
+  tlist = ['ir','lv','la','ec','pc','dr','em','pi','ai','ci', 'ph']
   for i in range(0, len(d['Z'])):
 
     for t in range(1, len(tlist)+1):
@@ -737,7 +737,9 @@ def get_filemap_file(ftype, Z, z1, fmapfile="$ATOMDB/filemap",\
    *  'dr' = dielectronic recombination satellite line information
    *  'ai' = autoionization rate data
    *  'pi' = XSTAR photoionization data
+   *  'ph' = 2 photon emission
    *  'em' = emission feature data (currently unused)
+   
   Z : int
     Element atomic number (=6 for C+4)
   z1 : int
@@ -767,7 +769,7 @@ def get_filemap_file(ftype, Z, z1, fmapfile="$ATOMDB/filemap",\
 
   fmap=read_filemap(filemap=fmapfile, atomdbroot=atomdbroot)
 
-
+  
   if misc:
     # looking for type 10,11 or 13 data
     if ftype.lower() in ['10','11','13','abund','hbrems','rbrems']:
@@ -4301,6 +4303,7 @@ def read_filemap(filemap="$ATOMDB/filemap", atomdbroot="$ATOMDB"):
   pilist=[]
   ailist=[]
   cilist=[]
+  phlist=[]
   misc=[]
   misc_type=[]
 
@@ -4336,6 +4339,7 @@ def read_filemap(filemap="$ATOMDB/filemap", atomdbroot="$ATOMDB"):
         pilist.append('')
         ailist.append('')
         cilist.append('')
+        phlist.append('')
         j = numpy.where((numpy.array(Z)==Z_tmp) & \
                         (numpy.array(z1)==z1_tmp))[0]
 
@@ -4359,8 +4363,10 @@ def read_filemap(filemap="$ATOMDB/filemap", atomdbroot="$ATOMDB"):
         pilist[j] = fname
       if int(splt[0]) == 9:
         ailist[j] = fname
-      if int(splt[0]) == 10:
+      if int(splt[0]) == 20:
         cilist[j] = fname
+      if int(splt[0]) == 21:
+        phlist[j] = fname
 
 
   ret={}
@@ -4376,6 +4382,7 @@ def read_filemap(filemap="$ATOMDB/filemap", atomdbroot="$ATOMDB"):
   ret['pi'] = numpy.array(pilist, dtype='|S160')
   ret['ai'] = numpy.array(ailist, dtype='|S160')
   ret['ci'] = numpy.array(cilist, dtype='|S160')
+  ret['ph'] = numpy.array(phlist, dtype='|S160')
   ret['misc'] = numpy.array(misc, dtype='|S160')
   ret['misc_type'] = numpy.array(misc_type)
 
