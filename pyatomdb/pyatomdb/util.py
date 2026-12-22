@@ -725,7 +725,7 @@ def switch_version(version, force=False):
   import re
   try:
     adbroot_init = os.environ['ATOMDB']
-  except keyError:
+  except KeyError:
     print("You must set the ATOMDB environment variable for this to work!")
     raise
 
@@ -3566,4 +3566,11 @@ class NotImplementedError(ValueError):
     pass
 
 class OptionError(ValueError):
-    pass
+    def __init__(self, option, options=None):
+        self.option = option
+        self.options = options
+        if self.options is not None:
+          super().__init__("Invalid option " + repr(self.option)+". Acceptable values are " + repr(self.options)+".")
+        else:
+          super().__init__("Invalid option " + repr(self.option)+".")
+    
